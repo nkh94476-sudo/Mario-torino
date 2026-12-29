@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MARIO TORINO</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--royal:#242653;--gold:#B5A98F;--ivory:#F5F2EC;--ink:#292929;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--ivory);color:var(--ink);font:16px Tajawal,sans-serif}
+header{background:var(--royal);color:#fff;text-align:center;padding:14px;border-bottom:3px solid var(--gold)}
+h1{margin:0;font:600 30px 'Cormorant Garamond',serif;letter-spacing:.18em;direction:ltr}
+main{max-width:820px;margin:auto;padding:12px}
+section,.row{background:var(--card);border:1px solid #e4dfd3;border-radius:8px;padding:12px;margin-bottom:10px}
+input,select,button{font:inherit;padding:10px;border:1px solid #bbb;border-radius:6px;width:100%;margin:4px 0;color:var(--ink);background:#fff}
+button{background:var(--royal);color:#fff;border:0;cursor:pointer}button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px}
+nav{display:flex;gap:6px}nav button{background:#3D4072}nav button.on{background:var(--royal);border-bottom:3px solid var(--gold)}
+.row button{width:auto;margin-inline-end:6px}small{color:#5c5a70}[hidden]{display:none}
+#msg{position:fixed;bottom:12px;inset-inline:12px;background:var(--ink);color:#fff;padding:12px;border-radius:8px}
+</style>
+</head>
+<body>
+<header><h1>MARIO TORINO</h1></header>
+<main>
+<form id="login"><section>
+<input id="email" type="email" placeholder="الإيميل" required>
+<input id="pass" type="password" placeholder="كلمة المرور" required>
+<button>تسجيل الدخول</button></section></form>
+
+<div id="app" hidden>
+<nav><button data-t="sell" class="on">البيع</button><button data-t="stock">المنتجات</button><button data-t="more">المبيعات والإعدادات</button></nav>
+
+<div id="sell">
+<section><input id="q" placeholder="امسح الباركود أو اكتب الاسم / الرمز"><div id="found"></div></section>
+<div id="cart"></div>
+<section>
+<b id="total"></b>
+<div class="grid">
+<select id="method"><option value="cash">نقدي</option><option value="electronic">إلكتروني</option><option value="bank">تحويل مصرفي</option></select>
+<input id="paid" type="number" min="0" step="0.01" placeholder="المدفوع (فارغ = كامل)">
+<input id="cust" placeholder="اسم الزبون (للدين)">
+</div>
+<button id="pay">إتمام البيع</button></section>
+</div>
+
+<div id="stock" hidden>
+<form id="add"><section><b>إضافة منتج أو قياس</b>
+<div class="grid">
+<input name="name" placeholder="اسم المنتج" required><input name="psku" placeholder="رمز المنتج SH001" required>
+<select name="cat"></select><input name="color" placeholder="اللون"><input name="size" placeholder="القياس">
+<input name="barcode" placeholder="الباركود (فارغ = تلقائي)" pattern="[ -~]*">
+<select name="cur"><option>IQD</option><option>USD</option></select>
+<input name="cost" type="number" min="0" step="0.01" placeholder="سعر الشراء" required>
+<input name="price" type="number" min="0" step="0.01" placeholder="سعر البيع" required>
+<input name="qty" type="number" min="0" step="1" placeholder="الكمية" required>
+</div><button>حفظ</button></section></form>
+<div id="list"></div>
+</div>
+
+<div id="more" hidden>
+<form id="rate"><section><b id="rateNow"></b><input id="usd" type="number" min="1" step="0.01" placeholder="سعر الدولار بالدينار" required><button>حفظ سعر الصرف</button></section></form>
+<div id="sales"></div>
+<button id="out">تسجيل الخروج</button>
+</div>
+</div>
+</main>
+<div id="msg" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://asoifclseswdjdxzcovz.supabase.co','sb_publishable_L_yOLBLAUfZzaUniden5Tg_HHelxFlM');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const money=(n,c)=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2})+' '+c;
+let vars=[],cart=[],loc,reqId;
+function say(t){$('msg').textContent=t;$('msg').hidden=false;setTimeout(()=>$('msg').hidden=true,5000)}
+async function run(q){const{data,error}=await q;if(error){say('صار خطأ: '+error.message);throw error}return data}
+const label=v=>[v.products.name,v.color,v.size].filter(Boolean).join(' / ');
+const have=v=>v.inventory_balances.reduce((a,b)=>a+b.quantity,0);
+
+async function load(){
+  loc=(await run(db.from('storage_locations').select().limit(1)))[0].id;
+  const cats=await run(db.from('categories').select());
+  document.querySelector('[name=cat]').innerHTML=cats.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('');
+  vars=await run(db.from('product_variants').select('*,products(name,sku),inventory_balances(quantity)').eq('archived',false).limit(1000));
+  $('list').innerHTML=vars.map(v=>`<div class="row"><b>${esc(label(v))}</b><br><small>${esc(v.products.sku)} | ${esc(v.barcode)}</small><br>${money(v.price,v.currency)} | المتوفر: ${have(v)}<br><button data-in="${v.id}">استلام بضاعة</button></div>`).join('')||'<section>ماكو منتجات بعد. ضيف أول منتج من فوق.</section>';
+  const r=await run(db.from('exchange_rates').select().order('id',{ascending:false}).limit(1));
+  $('rateNow').textContent=r[0]?'سعر الصرف: '+money(r[0].usd_to_iqd,'IQD'):'حدد سعر الصرف قبل أول عملية بيع';
+  const s=await run(db.from('sales').select('*,payments(amount),customers(full_name)').order('created_at',{ascending:false}).limit(50));
+  $('sales').innerHTML=s.map(x=>{const due=x.total-x.payments.reduce((a,p)=>a+Number(p.amount),0);return `<div class="row">${x.invoice_no} | ${money(x.total,x.currency)}<br><small>${new Date(x.created_at).toLocaleString('ar-IQ',{timeZone:'Asia/Baghdad'})}${due>0?' | دين '+esc(x.customers?.full_name)+': '+money(due,x.currency):''}</small></div>`}).join('');
+}
+const total=()=>cart.reduce((a,i)=>a+Math.round(i.v.price*100)*i.n,0)/100;
+function draw(){
+  $('cart').innerHTML=cart.map((i,k)=>`<div class="row">${esc(label(i.v))} × ${i.n} = ${money(i.v.price*i.n,i.v.currency)} <button data-rm="${k}">حذف</button></div>`).join('');
+  $('total').textContent=cart.length?'المجموع: '+money(total(),cart[0].v.currency):'السلة فارغة';
+}
+function addCart(id){
+  const v=vars.find(x=>x.id===id),i=cart.find(x=>x.v.id===id);
+  if(cart[0]&&cart[0].v.currency!==v.currency)return say('لا تخلط الدينار والدولار بنفس الفاتورة');
+  if((i?.n||0)>=have(v))return say('الكمية غير متوفرة');
+  i?i.n++:cart.push({v,n:1});reqId=null;draw();$('q').value='';$('found').innerHTML='';
+}
+$('q').oninput=e=>{const t=e.target.value.trim().toLowerCase();$('found').innerHTML=t?vars.filter(v=>(label(v)+v.sku+v.barcode).toLowerCase().includes(t)).slice(0,8).map(v=>`<button data-add="${v.id}">${esc(label(v))} (${have(v)})</button>`).join(''):''};
+$('q').onkeydown=e=>{if(e.key==='Enter'){const v=vars.find(x=>x.barcode===e.target.value.trim());if(v)addCart(v.id)}};
+document.onclick=async e=>{
+  const d=e.target.dataset;
+  if(d.t)for(const t of ['sell','stock','more']){$(t).hidden=t!==d.t;document.querySelector(`[data-t=${t}]`).classList.toggle('on',t===d.t)}
+  if(d.add)addCart(d.add);
+  if(d.rm){cart.splice(d.rm,1);reqId=null;draw()}
+  if(d.in){const n=Number(prompt('كم قطعة استلمت؟'));if(Number.isInteger(n)&&n>0){await run(db.rpc('adjust_stock',{p_variant:d.in,p_location:loc,p_delta:n,p_type:'receive',p_reason:'استلام بضاعة'}));await load()}}
+};
+$('pay').onclick=async()=>{
+  if(!cart.length)return say('السلة فارغة');
+  const sum=total(),paid=$('paid').value===''?sum:Number($('paid').value),name=$('cust').value.trim();
+  if(paid<0||paid>sum)return say('المبلغ المدفوع غير صحيح');
+  if(paid<sum&&!name)return say('اكتب اسم الزبون حتى يتسجل الدين');
+  $('pay').disabled=true;
+  try{
+    let customer=null;
+    if(name){const f=await run(db.from('customers').select('id').eq('full_name',name).limit(1));
+      customer=(f[0]||(await run(db.from('customers').insert({full_name:name}).select())) [0]).id}
+    reqId=reqId||crypto.randomUUID();
+    await run(db.rpc('complete_sale',{p_request_id:reqId,p_currency:cart[0].v.currency,p_customer:customer,
+      p_items:cart.map(i=>({variant_id:i.v.id,location_id:loc,quantity:i.n,discount:0})),
+      p_payments:paid>0?[{method:$('method').value,amount:paid}]:[]}));
+    cart=[];reqId=null;$('paid').value=$('cust').value='';draw();await load();say('تم البيع');
+  }finally{$('pay').disabled=false}
+};
+$('add').onsubmit=async e=>{
+  e.preventDefault();const form=e.target,f=Object.fromEntries(new FormData(form)),btn=form.querySelector('button');btn.disabled=true;
+  try{
+    let p=(await run(db.from('products').select('id').eq('sku',f.psku.trim())))[0];
+    if(!p)p=(await run(db.from('products').insert({sku:f.psku.trim(),name:f.name.trim(),category_id:f.cat}).select()))[0];
+    const code=f.barcode.trim()||'MT'+Date.now();
+    const v=(await run(db.from('product_variants').insert({product_id:p.id,sku:[f.psku,f.color,f.size].map(s=>s.trim()).filter(Boolean).join('-'),barcode:code,color:f.color.trim(),size:f.size.trim(),currency:f.cur,cost:f.cost,price:f.price}).select()))[0];
+    if(+f.qty>0)await run(db.rpc('adjust_stock',{p_variant:v.id,p_location:loc,p_delta:+f.qty,p_type:'receive',p_reason:'رصيد أولي'}));
+    form.reset();await load();say('انحفظ المنتج');
+  }finally{btn.disabled=false}
+};
+$('rate').onsubmit=async e=>{e.preventDefault();await run(db.from('exchange_rates').insert({usd_to_iqd:$('usd').value}));$('usd').value='';await load();say('انحفظ سعر الصرف')};
+async function start(){const{data}=await db.auth.getSession();const on=!!data.session;$('login').hidden=on;$('app').hidden=!on;if(on){draw();await load()}}
+$('login').onsubmit=async e=>{e.preventDefault();await run(db.auth.signInWithPassword({email:$('email').value,password:$('pass').value}));$('pass').value='';await start()};
+$('out').onclick=async()=>{await db.auth.signOut();location.reload()};
+start();
+</script>
+</body>
+</html>
