@@ -22,6 +22,7 @@ input,select{background:#0B1429;color:#fff;border:1px solid #C6A45C}button,nav b
 nav button{background:#192B50;color:#fff}nav button.on{background:#C6A45C;color:#0B1429}small{color:#D8BF88}#msg{background:#0B1429;border:1px solid #C6A45C}
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}#list>section{grid-column:1/-1}#list .row{text-align:center}
 #list .row>img{width:100%;height:auto;aspect-ratio:1;background:#fff}#list .row button{width:100%;margin:3px 0}.store{display:block;text-align:center;color:#D8BF88;padding:8px}
+textarea{width:100%;font:inherit;background:#0B1429;color:#fff;border:1px solid #C6A45C;border-radius:6px;padding:10px}.vr{display:grid;grid-template-columns:1fr 1fr;gap:4px}.vr label{font-size:13px;color:#D8BF88}.vr input,.vr select{margin:0}.vr button{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -54,7 +55,8 @@ nav button{background:#192B50;color:#fff}nav button.on{background:#C6A45C;color:
 </div>
 
 <div id="stock" hidden>
-<form id="add"><section><b>إضافة منتج أو قياس</b>
+<button id="newp">+ منتج جديد</button>
+<form id="add" hidden><section><b>إضافة منتج أو قياس</b>
 <div class="grid">
 <input name="name" placeholder="اسم المنتج" required><input name="psku" placeholder="رمز المنتج SH001" required>
 <select name="cat"></select><input name="color" placeholder="اللون"><input name="size" placeholder="القياس">
@@ -77,6 +79,15 @@ nav button{background:#192B50;color:#fff}nav button.on{background:#C6A45C;color:
 </div>
 </main>
 <div id="msg" hidden></div>
+<dialog id="ed"><form id="edf">
+<button type="button" data-close>✕ إغلاق</button>
+<input name="pname" placeholder="اسم المنتج" required><input name="psku" placeholder="رمز المنتج (مثلاً SH001)" required>
+<select name="pcat"></select><textarea name="pdesc" placeholder="الوصف"></textarea>
+<div class="grid"><input name="price" type="number" min="0" step="0.01" placeholder="سعر البيع"><input name="cost" type="number" min="0" step="0.01" placeholder="سعر الشراء"><select name="cur"><option>IQD</option><option>USD</option></select></div>
+<section><b>إضافة ألوان وقياسات</b><input id="gc" placeholder="الألوان: أسود، أبيض"><input id="gs" placeholder="القياسات: M، L، XL"><input id="gq" type="number" min="0" step="1" placeholder="الكمية لكل قياس"><button type="button" id="gen">أضف للجدول</button></section>
+<div id="rows"></div>
+<label id="newpics">صور المنتج<input name="pics" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+<button id="savep">حفظ ونشر</button></form></dialog>
 <dialog id="gal"><form method="dialog"><button>إغلاق</button></form><label>إضافة صور<input id="more_imgs" type="file" multiple accept="image/jpeg,image/png,image/webp"></label><div id="gbody"></div></dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -106,8 +117,8 @@ async function load(){
   document.querySelector('[name=place]').innerHTML=locs.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('');
   const cats=await run(db.from('categories').select());
   document.querySelector('[name=cat]').innerHTML=cats.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('');
-  vars=await run(db.from('product_variants').select('*,products(name,sku,image_path,is_public,discount_percent),inventory_balances(quantity,location_id)').eq('archived',false).limit(1000));
-  $('list').innerHTML=vars.map(v=>`<div class="row">${img(v)}<b>${esc(label(v))}</b><br><small>${esc(v.products.sku)} | ${esc(v.barcode)}</small><br>${money(net(v),v.currency)}${v.products.discount_percent?' (خصم '+v.products.discount_percent+'%)':''} | المتوفر: ${have(v)}<br><small>${v.inventory_balances.filter(b=>b.quantity>0).map(b=>esc(place(b.location_id))+': '+b.quantity).join(' | ')}</small><br><button data-in="${v.id}">استلام بضاعة</button><button data-imgs="${v.product_id}">الصور</button><button data-edit="${v.id}">تعديل</button><button data-off="${v.product_id}">خصم</button><button data-vis="${v.product_id}">${v.products.is_public?'إخفاء من المتجر':'إظهار بالمتجر'}</button><button data-kill="${v.product_id}">مسح المنتج</button></div>`).join('')||'<section>ماكو منتجات بعد. ضيف أول منتج من فوق.</section>';
+  vars=await run(db.from('product_variants').select('*,products(name,sku,image_path,is_public,discount_percent,description,category_id),inventory_balances(quantity,location_id)').eq('archived',false).limit(1000));
+  renderList();
   const r=await run(db.from('exchange_rates').select().order('id',{ascending:false}).limit(1));
   $('rateNow').textContent=r[0]?'سعر الصرف: '+money(r[0].usd_to_iqd,'IQD'):'حدد سعر الصرف قبل أول عملية بيع';
   const s=await run(db.from('sales').select('*,payments(amount),customers(full_name)').order('created_at',{ascending:false}).limit(50));
@@ -267,6 +278,64 @@ document.addEventListener('click',async e=>{const id=e.target.dataset.off;if(!id
   const v=vars.find(x=>x.product_id===id),t=prompt('نسبة الخصم من 0 إلى 90 (اكتب 0 لإلغاء الخصم)',v.products.discount_percent);
   if(t===null)return;const n=Number(t);if(t.trim()===''||!Number.isInteger(n)||n<0||n>90)return say('اكتب رقم صحيح بالإنكليزي من 0 إلى 90');
   await run(db.from('products').update({discount_percent:n}).eq('id',id));cart=[];reqId=null;draw();await load();say('تحدث الخصم')});
+</script>
+<script>
+let cur=null,removed=[];
+const F=()=>$('edf').elements;
+function renderList(){
+  const ids=[...new Set(vars.map(v=>v.product_id))];
+  $('list').innerHTML=ids.map(id=>{const list=vars.filter(v=>v.product_id===id),v=list[0],off=v.products.discount_percent;
+    const colors=[...new Set(list.map(x=>x.color))].map(c=>`<small>${esc(c||'بدون لون')}: ${list.filter(x=>x.color===c).map(x=>esc(x.size||'موحد')+' ('+have(x)+')').join('، ')}</small>`).join('<br>');
+    return `<div class="row">${img(v)}<b>${esc(v.products.name)}</b><br><small>${esc(v.products.sku)}</small><br>${money(net(v),v.currency)}${off?' (خصم '+off+'%)':''}<br>${colors}<br><button data-pedit="${id}">تعديل كل شي</button><button data-imgs="${id}">الصور</button><button data-off="${id}">خصم</button><button data-vis="${id}">${v.products.is_public?'إخفاء من المتجر':'إظهار بالمتجر'}</button><button data-kill="${id}">مسح المنتج</button></div>`}).join('')||'<section>ماكو منتجات بعد. اضغط "منتج جديد".</section>';
+}
+const qtyAt=(v,l)=>v?.inventory_balances.find(b=>b.location_id===l)?.quantity||0;
+function addRow(v,color,size,qty){
+  const loc=v?.inventory_balances.find(b=>b.quantity>0)?.location_id||locs[0].id,q=v?qtyAt(v,loc):0;
+  const d=document.createElement('div');d.className='row vr';d.dataset.id=v?.id||'';d.dataset.old=q;
+  const f=(label,k,val,extra='')=>`<label>${label}<input data-k="${k}" value="${esc(val)}" ${extra}></label>`;
+  const num='type="number" min="0" required';
+  d.innerHTML=f('اللون','color',v?v.color:color)+f('القياس','size',v?v.size:size)+f('الكمية','qty',v?q:qty,num+' step="1"')
+    +`<label>مكان الخزن<select data-k="location_id">${locs.map(l=>`<option value="${l.id}" ${l.id===loc?'selected':''}>${esc(l.name)}</option>`).join('')}</select></label>`
+    +f('سعر البيع','price',v?v.price:F().price.value,num+' step="0.01"')+f('سعر الشراء','cost',v?v.cost:F().cost.value,num+' step="0.01"')
+    +f('الباركود','barcode',v?v.barcode:'','placeholder="تلقائي"')+'<button type="button" data-rmrow>حذف هذا القياس</button>';
+  $('rows').append(d);
+}
+function openEditor(id){
+  cur=id;removed=[];$('edf').reset();$('rows').innerHTML='';
+  F().pcat.innerHTML=document.querySelector('#add [name=cat]').innerHTML;
+  const list=vars.filter(v=>v.product_id===id);
+  if(list.length){const p=list[0].products;F().pname.value=p.name;F().psku.value=p.sku;F().pcat.value=p.category_id;F().pdesc.value=p.description||'';
+    F().price.value=list[0].price;F().cost.value=list[0].cost;F().cur.value=list[0].currency;list.forEach(v=>addRow(v))}
+  $('newpics').hidden=!!id;$('ed').showModal();
+}
+const split=t=>{const a=[...new Set(t.split(/[,،]/).map(x=>x.trim()).filter(Boolean))];return a.length?a:['']};
+document.addEventListener('click',e=>{
+  const t=e.target,d=t.dataset;
+  if(t.id==='newp')openEditor(null);
+  if(d.pedit)openEditor(d.pedit);
+  if(d.close!==undefined)$('ed').close();
+  if(t.id==='gen'){
+    if(F().price.value===''||F().cost.value==='')return alert('اكتب سعر البيع والشراء أولاً');
+    const have=[...$('rows').children].map(r=>r.querySelector('[data-k=color]').value+'|'+r.querySelector('[data-k=size]').value);
+    for(const c of split($('gc').value))for(const z of split($('gs').value))if(!have.includes(c+'|'+z))addRow(null,c,z,$('gq').value||0);
+    $('gc').value=$('gs').value=$('gq').value='';
+  }
+  if(d.rmrow!==undefined){const r=t.closest('.vr');if(confirm('تحذف هذا اللون/القياس؟ (ينحذف من تحفظ)')){if(r.dataset.id)removed.push(r.dataset.id);r.remove()}}
+});
+$('rows').onchange=e=>{if(e.target.dataset.k==='location_id'){const r=e.target.closest('.vr'),q=qtyAt(vars.find(v=>v.id===r.dataset.id),e.target.value);r.dataset.old=q;r.querySelector('[data-k=qty]').value=q}};
+$('edf').onsubmit=async e=>{
+  e.preventDefault();
+  const variants=[...$('rows').children].map(r=>({id:r.dataset.id,old_qty:+r.dataset.old,...Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value]))}));
+  if(!variants.length)return alert('أضف لون أو قياس واحد على الأقل (اضغط "أضف للجدول")');
+  $('savep').disabled=true;
+  try{
+    const{data,error}=await db.rpc('save_product',{p:{id:cur,sku:F().psku.value,name:F().pname.value,category_id:F().pcat.value,description:F().pdesc.value,currency:F().cur.value,variants,removed}});
+    if(error)return alert(/DUPLICATE|duplicate/.test(error.message)?'أكو تكرار: نفس اللون والقياس، أو نفس الرمز أو الباركود':'ما انحفظ: '+error.message);
+    cur=data;const files=[...F().pics.files];$('ed').close();cart=[];reqId=null;draw();
+    if(files.length)await addImages(data,files).catch(console.error);
+    await load();say('انحفظ المنتج');
+  }finally{$('savep').disabled=false}
+};
 </script>
 </body>
 </html>
