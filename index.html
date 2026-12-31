@@ -23,6 +23,7 @@ nav button{background:#192B50;color:#fff}nav button.on{background:#C6A45C;color:
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}#list>section{grid-column:1/-1}#list .row{text-align:center}
 #list .row>img{width:100%;height:auto;aspect-ratio:1;background:#fff}#list .row button{width:100%;margin:3px 0}.store{display:block;text-align:center;color:#D8BF88;padding:8px}
 textarea{width:100%;font:inherit;background:#0B1429;color:#fff;border:1px solid #C6A45C;border-radius:6px;padding:10px}.vr{display:grid;grid-template-columns:1fr 1fr;gap:4px}.vr label{font-size:13px;color:#D8BF88}.vr input,.vr select{margin:0}.vr button{grid-column:1/-1}
+#print{display:none}@media print{body>*{display:none!important}#print{display:block!important;color:#000;background:#fff;padding:16px}}
 </style>
 </head>
 <body>
@@ -37,7 +38,14 @@ textarea{width:100%;font:inherit;background:#0B1429;color:#fff;border:1px solid 
 
 <div id="app" hidden>
 <a class="store" href="shop.html">فتح المتجر بصفحة كاملة ←</a>
-<nav><button data-t="store">المتجر</button><button data-t="sell" class="on">البيع</button><button data-t="stock">المنتجات</button><button data-t="more">المبيعات والإعدادات</button></nav>
+<nav><button data-t="store">المتجر</button><button data-t="sell" class="on">البيع</button><button data-t="stock">المنتجات</button><button data-t="more">المبيعات والإعدادات</button><button data-t="acc">الحسابات</button></nav>
+
+<div id="acc" hidden>
+<h3>الأرباح</h3><section><div class="grid"><label>من<input id="from" type="date"></label><label>إلى<input id="to" type="date"></label></div><div id="rep"></div></section>
+<h3>ديون الزبائن</h3><div id="debts"></div>
+<h3>المصروفات</h3><form id="exp"><section><input name="ttl" placeholder="العنوان" required><div class="grid"><select name="category"><option>إيجار</option><option>كهرباء</option><option>ماء</option><option>رواتب</option><option>شحن</option><option>صيانة</option><option>تسويق</option><option>أخرى</option></select><input name="amount" type="number" min="0.01" step="0.01" placeholder="المبلغ" required><select name="currency"><option>IQD</option><option>USD</option></select><select name="method"><option value="cash">نقدي</option><option value="electronic">إلكتروني</option><option value="bank">مصرفي</option></select></div><button>حفظ المصروف</button></section></form><div id="exps"></div>
+<h3>الإغلاق اليومي</h3><form id="close"><section><div class="grid"><select name="currency"><option>IQD</option><option>USD</option></select><input name="opening" type="number" min="0" step="0.01" placeholder="رصيد أول اليوم" required><input name="counted" type="number" min="0" step="0.01" placeholder="النقد الموجود فعلياً" required></div><button>إغلاق</button><p id="closeRes"></p></section></form>
+<h3>النسخ الاحتياطي</h3><button id="backup">تنزيل نسخة من البيانات</button></div>
 
 <div id="store" hidden><iframe src="shop.html" title="متجر الزبائن" style="width:100%;height:80dvh;border:1px solid #C6A45C;border-radius:10px"></iframe></div>
 
@@ -122,14 +130,16 @@ async function load(){
   const r=await run(db.from('exchange_rates').select().order('id',{ascending:false}).limit(1));
   $('rateNow').textContent=r[0]?'سعر الصرف: '+money(r[0].usd_to_iqd,'IQD'):'حدد سعر الصرف قبل أول عملية بيع';
   const s=await run(db.from('sales').select('*,payments(amount),customers(full_name)').order('created_at',{ascending:false}).limit(50));
-  $('sales').innerHTML=s.map(x=>{const due=x.total-x.payments.reduce((a,p)=>a+Number(p.amount),0);return `<div class="row">${x.invoice_no} | ${money(x.total,x.currency)}<br><small>${new Date(x.created_at).toLocaleString('ar-IQ',{timeZone:'Asia/Baghdad'})}${due>0?' | دين '+esc(x.customers?.full_name)+': '+money(due,x.currency):''}</small></div>`}).join('');
+  $('sales').innerHTML=s.map(x=>{const due=x.total-x.payments.reduce((a,p)=>a+Number(p.amount),0);return `<div class="row">${x.invoice_no} | ${money(x.total,x.currency)}<br><small>${new Date(x.created_at).toLocaleString('ar-IQ',{timeZone:'Asia/Baghdad'})}${due>0?' | دين '+esc(x.customers?.full_name)+': '+money(due,x.currency):''}</small><button data-print="${x.id}">طباعة الفاتورة</button></div>`}).join('');
 }
 const ST={new:'جديد',confirmed:'مؤكد',preparing:'قيد التجهيز',ready:'جاهز',shipped:'بالطريق',delivered:'تم التسليم',cancelled:'ملغي'};
 async function orders(){
   const o=await run(db.from('customer_orders').select('*,customer_order_items(label,quantity)').order('created_at',{ascending:false}).limit(50));
   $('orders').innerHTML=o.map(x=>`<div class="row"><b>${x.ref}</b> | ${money(x.total,x.currency)}<br>${esc(x.name)} | ${esc(x.phone)}<br>${esc(x.city)} - ${esc(x.address)}<br><small>${esc(x.notes)}</small><br>${x.customer_order_items.map(i=>esc(i.label)+' × '+i.quantity).join('<br>')}<select data-order="${x.id}">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===x.status?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')||'<section>ماكو طلبات</section>';
 }
-document.onchange=async e=>{const id=e.target.dataset.order;if(id){await run(db.from('customer_orders').update({status:e.target.value}).eq('id',id));say('تحدثت حالة الطلب')}};
+document.onchange=async e=>{const id=e.target.dataset.order;if(!id)return;const v=e.target.value;
+  try{if(v==='delivered'){if(confirm('تأكيد التسليم واستلام المبلغ نقداً؟ راح ينقص المخزون وتنعمل فاتورة.')){await run(db.rpc('fulfill_order',{p_order:id}));say('تسجلت الفاتورة')}}
+  else await run(db.from('customer_orders').update({status:v}).eq('id',id))}finally{await load();await orders()}};
 const net=v=>Math.round(v.price*(100-v.products.discount_percent))/100;
 const total=()=>cart.reduce((a,i)=>a+Math.round(net(i.v)*100)*i.n,0)/100;
 function draw(){
@@ -149,7 +159,7 @@ $('q').oninput=e=>{const t=e.target.value.trim().toLowerCase();$('found').innerH
 $('q').onkeydown=e=>{if(e.key==='Enter'){const v=vars.find(x=>x.barcode===e.target.value.trim());if(v)addCart(v.id)}};
 document.onclick=async e=>{
   const d=e.target.dataset;
-  if(d.t)for(const t of ['store','sell','stock','more']){$(t).hidden=t!==d.t;document.querySelector(`[data-t=${t}]`).classList.toggle('on',t===d.t)}
+  if(d.t)for(const t of ['store','sell','stock','more','acc']){$(t).hidden=t!==d.t;document.querySelector(`[data-t=${t}]`).classList.toggle('on',t===d.t)}
   if(d.add)addCart(d.add);
   if(d.rm){cart.splice(d.rm,1);reqId=null;draw()}
   if(d.in){const n=Number(prompt('كم قطعة استلمت؟'));if(Number.isInteger(n)&&n>0){const v=vars.find(x=>x.id===d.in),loc=v.inventory_balances[0]?.location_id||locs[0].id;await run(db.rpc('adjust_stock',{p_variant:d.in,p_location:loc,p_delta:n,p_type:'receive',p_reason:'استلام بضاعة'}));await load()}}
@@ -336,6 +346,37 @@ $('edf').onsubmit=async e=>{
     await load();say('انحفظ المنتج');
   }finally{$('savep').disabled=false}
 };
+</script>
+<div id="print"></div>
+<script>
+const day=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Baghdad'});
+const due=x=>Math.round((x.total-x.payments.reduce((a,p)=>a+Number(p.amount),0))*100)/100;
+async function accounts(){
+  $('from').value=$('from').value||day().slice(0,8)+'01';$('to').value=$('to').value||day();
+  const r=await run(db.rpc('report',{p_from:$('from').value,p_to:$('to').value}));
+  $('rep').innerHTML=r.map(x=>`<p><b>${x.currency}</b><br>المبيعات: ${money(x.revenue,x.currency)}<br>كلفة البضاعة: ${money(x.cogs,x.currency)}<br>الربح الإجمالي: ${money(x.revenue-x.cogs,x.currency)}<br>المصروفات: ${money(x.expenses,x.currency)}<br><b>الربح الصافي: ${money(x.revenue-x.cogs-x.expenses,x.currency)}</b></p>`).join('');
+  const s=await run(db.from('sales').select('*,payments(amount),customers(full_name,phone)').order('created_at',{ascending:false}).limit(1000));
+  $('debts').innerHTML=s.filter(x=>due(x)>0).map(x=>`<div class="row"><b>${esc(x.customers?.full_name)}</b> ${esc(x.customers?.phone)}<br>${x.invoice_no} | الباقي: ${money(due(x),x.currency)}<br><button data-pay="${x.id}" data-due="${due(x)}">تسديد نقدي</button></div>`).join('')||'<section>ماكو ديون</section>';
+  const e=await run(db.from('expenses').select().order('created_at',{ascending:false}).limit(30));
+  $('exps').innerHTML=e.map(x=>`<div class="row">${esc(x.title)} (${esc(x.category)}) | ${money(x.amount,x.currency)}<br><button data-xdel="${x.id}">حذف</button></div>`).join('');
+}
+$('from').onchange=$('to').onchange=accounts;
+$('exp').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button'),v=Object.fromEntries(new FormData(f));v.title=v.ttl;delete v.ttl;b.disabled=true;
+  try{await run(db.from('expenses').insert(v));f.reset();await accounts()}finally{b.disabled=false}};
+$('close').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));
+  const expected=Math.round((+v.opening+Number(await run(db.rpc('today_cash',{p_currency:v.currency}))))*100)/100;
+  await run(db.from('cash_closings').insert({...v,expected}));
+  $('closeRes').textContent=`المتوقع: ${money(expected,v.currency)} | الفرق: ${money(v.counted-expected,v.currency)}`};
+document.addEventListener('click',async e=>{const t=e.target,d=t.dataset;
+  if(d.t==='acc')await accounts();
+  if(d.pay){const n=prompt('المبلغ المستلم نقداً',d.due);if(n===null)return;await run(db.rpc('pay_debt',{p_sale:d.pay,p_amount:Number(n),p_method:'cash'}));await load();await accounts();say('تسجل التسديد')}
+  if(d.xdel&&confirm('تحذف المصروف؟')){await run(db.from('expenses').delete().eq('id',d.xdel));await accounts()}
+  if(d.print){const x=(await run(db.from('sales').select('*,payments(amount),customers(full_name),sale_items(*)').eq('id',d.print)))[0];
+    $('print').innerHTML=`<h2 dir="ltr">MARIO TORINO</h2><p>${x.invoice_no}<br>${new Date(x.created_at).toLocaleString('ar-IQ',{timeZone:'Asia/Baghdad'})}<br>${esc(x.customers?.full_name)}</p>${x.sale_items.map(i=>`<p>${esc(i.product_name)} ${esc(i.variant_label)} × ${i.quantity} = ${money(i.line_total,x.currency)}</p>`).join('')}<hr><h3>المجموع: ${money(x.total,x.currency)}</h3><p>الباقي: ${money(due(x),x.currency)}</p>`;print()}
+  if(t.id==='backup'){const out={};for(const n of ['categories','storage_locations','products','product_variants','product_images','inventory_balances','inventory_movements','customers','sales','sale_items','payments','customer_orders','customer_order_items','expenses','cash_closings','exchange_rates','banners']){
+      out[n]=[];for(let a=0;;a+=1000){const page=await run(db.from(n).select().range(a,a+999));out[n].push(...page);if(page.length<1000)break}}
+    const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));l.download='mario-torino-'+day()+'.json';l.click()}
+});
 </script>
 </body>
 </html>
