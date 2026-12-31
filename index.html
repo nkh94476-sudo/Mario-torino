@@ -70,6 +70,7 @@ nav button{background:#192B50;color:#fff}nav button.on{background:#C6A45C;color:
 
 <div id="more" hidden>
 <form id="rate"><section><b id="rateNow"></b><input id="usd" type="number" min="1" step="0.01" placeholder="سعر الدولار بالدينار" required><button>حفظ سعر الصرف</button></section></form>
+<h3>عروض البانر</h3><form id="banner"><section><input name="title" placeholder="العنوان (مثلاً خصم 20%)" maxlength="60" required><input name="subtitle" placeholder="التفاصيل" maxlength="120"><label>صورة (اختياري)<input name="pic" type="file" accept="image/jpeg,image/png,image/webp"></label><button>نشر بالبانر</button></section></form><div id="banners"></div>
 <h3>طلبات الزبائن</h3><div id="orders"></div><h3>المبيعات</h3><div id="sales"></div>
 <button id="out">تسجيل الخروج</button>
 </div>
@@ -105,8 +106,8 @@ async function load(){
   document.querySelector('[name=place]').innerHTML=locs.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('');
   const cats=await run(db.from('categories').select());
   document.querySelector('[name=cat]').innerHTML=cats.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('');
-  vars=await run(db.from('product_variants').select('*,products(name,sku,image_path,is_public),inventory_balances(quantity,location_id)').eq('archived',false).limit(1000));
-  $('list').innerHTML=vars.map(v=>`<div class="row">${img(v)}<b>${esc(label(v))}</b><br><small>${esc(v.products.sku)} | ${esc(v.barcode)}</small><br>${money(v.price,v.currency)} | المتوفر: ${have(v)}<br><small>${v.inventory_balances.filter(b=>b.quantity>0).map(b=>esc(place(b.location_id))+': '+b.quantity).join(' | ')}</small><br><button data-in="${v.id}">استلام بضاعة</button><button data-imgs="${v.product_id}">الصور</button><button data-edit="${v.id}">تعديل</button><button data-vis="${v.product_id}">${v.products.is_public?'إخفاء من المتجر':'إظهار بالمتجر'}</button><button data-kill="${v.product_id}">مسح المنتج</button></div>`).join('')||'<section>ماكو منتجات بعد. ضيف أول منتج من فوق.</section>';
+  vars=await run(db.from('product_variants').select('*,products(name,sku,image_path,is_public,discount_percent),inventory_balances(quantity,location_id)').eq('archived',false).limit(1000));
+  $('list').innerHTML=vars.map(v=>`<div class="row">${img(v)}<b>${esc(label(v))}</b><br><small>${esc(v.products.sku)} | ${esc(v.barcode)}</small><br>${money(net(v),v.currency)}${v.products.discount_percent?' (خصم '+v.products.discount_percent+'%)':''} | المتوفر: ${have(v)}<br><small>${v.inventory_balances.filter(b=>b.quantity>0).map(b=>esc(place(b.location_id))+': '+b.quantity).join(' | ')}</small><br><button data-in="${v.id}">استلام بضاعة</button><button data-imgs="${v.product_id}">الصور</button><button data-edit="${v.id}">تعديل</button><button data-off="${v.product_id}">خصم</button><button data-vis="${v.product_id}">${v.products.is_public?'إخفاء من المتجر':'إظهار بالمتجر'}</button><button data-kill="${v.product_id}">مسح المنتج</button></div>`).join('')||'<section>ماكو منتجات بعد. ضيف أول منتج من فوق.</section>';
   const r=await run(db.from('exchange_rates').select().order('id',{ascending:false}).limit(1));
   $('rateNow').textContent=r[0]?'سعر الصرف: '+money(r[0].usd_to_iqd,'IQD'):'حدد سعر الصرف قبل أول عملية بيع';
   const s=await run(db.from('sales').select('*,payments(amount),customers(full_name)').order('created_at',{ascending:false}).limit(50));
@@ -118,9 +119,10 @@ async function orders(){
   $('orders').innerHTML=o.map(x=>`<div class="row"><b>${x.ref}</b> | ${money(x.total,x.currency)}<br>${esc(x.name)} | ${esc(x.phone)}<br>${esc(x.city)} - ${esc(x.address)}<br><small>${esc(x.notes)}</small><br>${x.customer_order_items.map(i=>esc(i.label)+' × '+i.quantity).join('<br>')}<select data-order="${x.id}">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===x.status?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')||'<section>ماكو طلبات</section>';
 }
 document.onchange=async e=>{const id=e.target.dataset.order;if(id){await run(db.from('customer_orders').update({status:e.target.value}).eq('id',id));say('تحدثت حالة الطلب')}};
-const total=()=>cart.reduce((a,i)=>a+Math.round(i.v.price*100)*i.n,0)/100;
+const net=v=>Math.round(v.price*(100-v.products.discount_percent))/100;
+const total=()=>cart.reduce((a,i)=>a+Math.round(net(i.v)*100)*i.n,0)/100;
 function draw(){
-  $('cart').innerHTML=cart.map((i,k)=>`<div class="row">${esc(label(i.v))} (${esc(place(i.loc))}) × ${i.n} = ${money(i.v.price*i.n,i.v.currency)} <button data-rm="${k}">حذف</button></div>`).join('');
+  $('cart').innerHTML=cart.map((i,k)=>`<div class="row">${esc(label(i.v))} (${esc(place(i.loc))}) × ${i.n} = ${money(net(i.v)*i.n,i.v.currency)} <button data-rm="${k}">حذف</button></div>`).join('');
   $('total').textContent=cart.length?'المجموع: '+money(total(),cart[0].v.currency):'السلة فارغة';
 }
 function addCart(id){
@@ -153,7 +155,7 @@ $('pay').onclick=async()=>{
       customer=(f[0]||(await run(db.from('customers').insert({full_name:name}).select())) [0]).id}
     reqId=reqId||crypto.randomUUID();
     await run(db.rpc('complete_sale',{p_request_id:reqId,p_currency:cart[0].v.currency,p_customer:customer,
-      p_items:cart.map(i=>({variant_id:i.v.id,location_id:i.loc,quantity:i.n,discount:0})),
+      p_items:cart.map(i=>({variant_id:i.v.id,location_id:i.loc,quantity:i.n,discount:Math.round((i.v.price-net(i.v))*i.n*100)/100})),
       p_payments:paid>0?[{method:$('method').value,amount:paid}]:[]}));
     cart=[];reqId=null;$('paid').value=$('cust').value='';draw();await load();say('تم البيع');
   }finally{$('pay').disabled=false}
@@ -249,6 +251,22 @@ document.addEventListener('click',async e=>{
     if(r==='deleted'&&files.length)await db.storage.from('product-images').remove(files.flatMap(f=>[f.storage_path,f.original_path]).filter(Boolean));
     cart=cart.filter(i=>i.v.product_id!==d.kill);draw();await load();say(r==='deleted'?'انمسح المنتج':'انخفى المنتج وبقى سجله')}
 });
+</script>
+<script>
+async function banners(){const b=await run(db.from('banners').select().order('created_at',{ascending:false}));
+  $('banners').innerHTML=b.map(x=>`<div class="row"><b>${esc(x.title)}</b><br><small>${esc(x.subtitle)}</small><br><button data-bdel="${x.id}">حذف</button></div>`).join('')}
+$('banner').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button');btn.disabled=true;
+  try{const file=f.pic.files[0],img=file?await store(file):{};
+    await run(db.from('banners').insert({title:f.elements.namedItem('title').value.trim(),subtitle:f.subtitle.value.trim(),...img}));f.reset();await banners();say('انتشر العرض')}finally{btn.disabled=false}};
+document.addEventListener('click',async e=>{const id=e.target.dataset.bdel;if(e.target.dataset.t==='more')await banners();
+  if(id&&confirm('تحذف العرض؟')){const x=(await run(db.from('banners').select().eq('id',id)))[0];await run(db.from('banners').delete().eq('id',id));
+    if(x.storage_path)await db.storage.from('product-images').remove([x.storage_path,x.original_path]);await banners()}});
+</script>
+<script>
+document.addEventListener('click',async e=>{const id=e.target.dataset.off;if(!id)return;
+  const v=vars.find(x=>x.product_id===id),t=prompt('نسبة الخصم من 0 إلى 90 (اكتب 0 لإلغاء الخصم)',v.products.discount_percent);
+  if(t===null)return;const n=Number(t);if(t.trim()===''||!Number.isInteger(n)||n<0||n>90)return say('اكتب رقم صحيح بالإنكليزي من 0 إلى 90');
+  await run(db.from('products').update({discount_percent:n}).eq('id',id));cart=[];reqId=null;draw();await load();say('تحدث الخصم')});
 </script>
 </body>
 </html>
