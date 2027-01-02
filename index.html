@@ -102,7 +102,7 @@ textarea{width:100%;font:inherit;background:#0B1429;color:#fff;border:1px solid 
 <input name="pname" placeholder="اسم المنتج" required><input name="psku" placeholder="رمز المنتج (مثلاً SH001)" required>
 <select name="pcat"></select><textarea name="pdesc" placeholder="الوصف"></textarea>
 <div class="grid"><input name="price" type="number" min="0" step="0.01" placeholder="سعر البيع"><input name="cost" type="number" min="0" step="0.01" placeholder="سعر الشراء"><select name="cur"><option>IQD</option><option>USD</option></select></div>
-<section><b>إضافة ألوان وقياسات</b><input id="gc" placeholder="الألوان: أسود، أبيض"><input id="gs" placeholder="القياسات: M، L، XL"><input id="gq" type="number" min="0" step="1" placeholder="الكمية لكل قياس"><button type="button" id="gen">أضف للجدول</button></section>
+<section><b>إضافة ألوان وقياسات</b><input id="gc" placeholder="الألوان: أسود، أبيض"><input id="gs" placeholder="القياسات: M، L، XL"><select id="gf"><option value="">بدون قَصّة</option><option>Regular Fit</option><option>Slim Fit</option></select><input id="gq" type="number" min="0" step="1" placeholder="الكمية لكل قياس"><button type="button" id="gen">أضف للجدول</button></section>
 <div id="rows"></div>
 <label id="newpics">صور المنتج<input name="pics" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
 <button id="savep">حفظ ونشر</button></form></dialog>
@@ -309,15 +309,18 @@ function renderList(){
     return `<div class="row">${img(v)}<b>${esc(v.products.name)}</b><br><small>${esc(v.products.sku)}</small><br>${money(net(v),v.currency)}${off?' (خصم '+off+'%)':''}<br>${colors}<br><button data-pedit="${id}">تعديل كل شي</button><button data-imgs="${id}">الصور</button><button data-off="${id}">خصم</button><button data-vis="${id}">${v.products.is_public?'إخفاء من المتجر':'إظهار بالمتجر'}</button><button data-kill="${id}">مسح المنتج</button></div>`}).join('')||'<section>ماكو منتجات بعد. اضغط "منتج جديد".</section>';
 }
 const qtyAt=(v,l)=>v?.inventory_balances.find(b=>b.location_id===l)?.quantity||0;
-function addRow(v,color,size,qty){
+const fitOf=z=>{const p=String(z||'').split(' · ');return /Fit$/.test(p[p.length-1])?[p.slice(0,-1).join(' · '),p[p.length-1]]:[String(z||''),'']};
+function addRow(v,color,size,qty,fit=''){
+  const [base,vfit]=v?fitOf(v.size):[size,fit];
   const loc=v?.inventory_balances.find(b=>b.quantity>0)?.location_id||locs[0].id,q=v?qtyAt(v,loc):0;
   const d=document.createElement('div');d.className='row vr';d.dataset.id=v?.id||'';d.dataset.old=q;
   const f=(label,k,val,extra='')=>`<label>${label}<input data-k="${k}" value="${esc(val)}" ${extra}></label>`;
   const num='type="number" min="0" required';
-  d.innerHTML=f('اللون','color',v?v.color:color)+f('القياس','size',v?v.size:size)+f('الكمية','qty',v?q:qty,num+' step="1"')
+  d.innerHTML=f('اللون','color',v?v.color:color)+f('القياس','size',base)+`<label>القَصّة<select data-k="fit"><option value="">بدون قَصّة</option><option>Regular Fit</option><option>Slim Fit</option></select></label>`+f('الكمية','qty',v?q:qty,num+' step="1"')
     +`<label>مكان الخزن<select data-k="location_id">${locs.map(l=>`<option value="${l.id}" ${l.id===loc?'selected':''}>${esc(l.name)}</option>`).join('')}</select></label>`
     +f('سعر البيع','price',v?v.price:F().price.value,num+' step="0.01"')+f('سعر الشراء','cost',v?v.cost:F().cost.value,num+' step="0.01"')
     +f('الباركود','barcode',v?v.barcode:'','placeholder="تلقائي"')+'<button type="button" data-rmrow>حذف هذا القياس</button>';
+  d.querySelector('[data-k=fit]').value=vfit;
   $('rows').append(d);
 }
 function openEditor(id){
@@ -336,8 +339,8 @@ document.addEventListener('click',e=>{
   if(d.close!==undefined)$('ed').close();
   if(t.id==='gen'){
     if(F().price.value===''||F().cost.value==='')return alert('اكتب سعر البيع والشراء أولاً');
-    const have=[...$('rows').children].map(r=>r.querySelector('[data-k=color]').value+'|'+r.querySelector('[data-k=size]').value);
-    for(const c of split($('gc').value))for(const z of split($('gs').value))if(!have.includes(c+'|'+z))addRow(null,c,z,$('gq').value||0);
+    const have=[...$('rows').children].map(r=>r.querySelector('[data-k=color]').value+'|'+r.querySelector('[data-k=size]').value+'|'+r.querySelector('[data-k=fit]').value);
+    for(const c of split($('gc').value))for(const z of split($('gs').value))if(!have.includes(c+'|'+z+'|'+$('gf').value))addRow(null,c,z,$('gq').value||0,$('gf').value);
     $('gc').value=$('gs').value=$('gq').value='';
   }
   if(d.rmrow!==undefined){const r=t.closest('.vr');if(confirm('تحذف هذا اللون/القياس؟ (ينحذف من تحفظ)')){if(r.dataset.id)removed.push(r.dataset.id);r.remove()}}
@@ -346,6 +349,7 @@ $('rows').onchange=e=>{if(e.target.dataset.k==='location_id'){const r=e.target.c
 $('edf').onsubmit=async e=>{
   e.preventDefault();
   const variants=[...$('rows').children].map(r=>({id:r.dataset.id,old_qty:+r.dataset.old,...Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value]))}));
+  variants.forEach(x=>{x.size=[x.size.trim(),x.fit].filter(Boolean).join(' · ');delete x.fit});
   if(!variants.length)return alert('أضف لون أو قياس واحد على الأقل (اضغط "أضف للجدول")');
   $('savep').disabled=true;
   try{

@@ -87,11 +87,12 @@ function grid(){
   const list=[...new Set(rows.filter(r=>(!cat||(cat==='العروض'?+r.old_price>+r.price:r.category===cat))&&(!sub||r.subcategory===sub)&&(!onlyFav||fav.includes(r.product_id))&&r.name.toLowerCase().includes(t)).map(r=>r.product_id))];
   $('grid').innerHTML=list.map(id=>{const v=of(id),r=v[0];return `<div class="card">${pic(r)}<p>${esc(r.name)}<br>${tag(r)}<br><small>${esc([...new Set(v.map(x=>x.color).filter(Boolean))].join('، '))}</small></p><button class="cta" data-p="${id}">${v.some(x=>x.available>0)?'اختر وأضف للسلة':'نفد'}</button></div>`}).join('')||'ماكو منتجات بهذا القسم حالياً';
 }
+const fitOf=z=>{const p=String(z||'').split(' · ');return /Fit$/.test(p[p.length-1])?[p.slice(0,-1).join(' · '),p[p.length-1]]:[String(z||''),'']};
 function product(){
   const v=of(sel.p),colors=[...new Set(v.map(x=>x.color))],inColor=v.filter(x=>x.color===sel.color),pick=v.find(x=>x.variant_id===sel.v),r=pick||inColor[0];
   $('body').innerHTML=`${viewer(r)}<h3>${esc(r.name)}</h3><p>${esc(r.description)}</p>${tag(r)}
   <div class="opts">${colors.filter(Boolean).map(c=>`<button data-color="${esc(c)}" class="${c===sel.color?'on':''}">${esc(c)}</button>`).join('')}</div>
-  <div class="opts">${inColor.map(x=>`<button data-v="${x.variant_id}" class="${x.variant_id===sel.v?'on':''}" ${x.available?'':'disabled'}>${esc(x.size||'قياس موحد')}</button>`).join('')}</div>
+  <div class="opts">${fitRow(inColor)}${inColor.filter(x=>!sel.fit||fitOf(x.size)[1]===sel.fit).map(x=>`<button data-v="${x.variant_id}" class="${x.variant_id===sel.v?'on':''}" ${x.available?'':'disabled'}>${esc(fitOf(x.size)[0]||'قياس موحد')}</button>`).join('')}</div>
   <button class="cta" id="add" ${pick&&pick.available?'':'disabled'}>أضف إلى السلة</button>${look(r)}<div class="opts"><button data-fav="${r.product_id}">${fav.includes(r.product_id)?'♥ بالمفضلة':'♡ للمفضلة'}</button><button data-share="${r.product_id}">مشاركة</button>${store.size_guide?'<button data-guide>دليل القياسات</button>':''}</div><p id="guide" hidden style="white-space:pre-line">${esc(store.size_guide)}</p>`;
 }
 function viewer(r){
@@ -187,6 +188,12 @@ document.addEventListener('change',async e=>{const n=e.target.name;
   if(n==='c'){const{data}=await db.from('delivery_fees').select().eq('city',e.target.value);$('fee').textContent=data?.[0]?'أجور التوصيل: '+money(data[0].fee,'IQD'):'أجور التوصيل يبلغك بها المتجر'}
   if(n==='cp'){const{data}=await db.rpc('check_coupon',{p_code:e.target.value});$('cpr').textContent=!e.target.value?'':data?`خصم ${data}% على البضاعة، المجموع تقريباً ${money(total()*(100-data)/100,cart[0].r.currency)}`:'الكود غير صحيح'}
 });
+</script>
+<script>
+function fitRow(list){const fits=[...new Set(list.map(x=>fitOf(x.size)[1]).filter(Boolean))];
+  if(!fits.includes(sel.fit))sel.fit=fits[0]||'';
+  return fits.length?`<div style="width:100%;display:flex;gap:6px">${fits.map(f=>`<button data-fit="${f}" class="${f===sel.fit?'on':''}">${f}</button>`).join('')}</div>`:''}
+document.addEventListener('click',e=>{const f=e.target.dataset.fit;if(f){sel.fit=f;sel.v=null;product()}});
 </script>
 </body>
 </html>
